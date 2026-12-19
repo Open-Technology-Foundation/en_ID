@@ -6,7 +6,7 @@ shopt -s inherit_errexit
 declare -rx PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Named literally: piped into bash, as documented, $0 is "bash"
-declare -r SCRIPT_NAME=install-ubuntu.sh VERSION=2.3.1
+declare -r SCRIPT_NAME=install-ubuntu.sh VERSION=2.4.0
 declare -r REPO_URL=${EN_ID_REPO_URL:-https://github.com/Open-Technology-Foundation/en_ID.git}
 # update-locale writes here (on newer releases, a symlink to /etc/locale.conf)
 declare -r DEFAULT_LOCALE=/etc/default/locale ENVIRONMENT=/etc/environment
@@ -54,7 +54,8 @@ install_packages() {
   # A stale or broken third-party source must not block the install
   apt-get update -qq \
     || warn 'apt-get update reported errors; continuing with the existing package lists'
-  apt-get install -y -qq git make locales || die 18 'Failed to install: git make locales'
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git make locales \
+    || die 18 'Failed to install: git make locales'
 }
 
 # Clones the release matching this installer, then installs the locale and
@@ -84,7 +85,7 @@ strip_legacy_lc() {
   local -- file
   for file in "$@"; do
     [[ -f $file ]] || continue
-    sed -i --follow-symlinks -E '/^LC_[A-Z]+="?en_ID\.UTF-8"?$/d' -- "$file" \
+    sed -i --follow-symlinks -E -e "/^LC_[A-Z]+=['\"]?en_ID\.(UTF-8|utf8)['\"]?$/d" -- "$file" \
       || die 5 "Failed to update ${file@Q}"
   done
 }
@@ -100,10 +101,20 @@ set_default_lang() {
   update-locale LANG=en_ID.UTF-8 || die 1 'update-locale failed'
 }
 
-# For programs that read /etc/environment rather than the locale settings
+# For programs that read /etc/environment rather than the locale settings.
+# Replaces any existing LANG= line so the file never carries two LANG values.
 set_environment_lang() {
-  if [[ -f $ENVIRONMENT ]] && grep -qxF -- 'LANG=en_ID.UTF-8' "$ENVIRONMENT"; then
-    return 0
+  local -i lang_lines=0 rc=0
+  if [[ -f $ENVIRONMENT ]]; then
+    lang_lines=$(grep -cE -- '^LANG=' "$ENVIRONMENT") || rc=$?
+    ((rc <= 1)) || die 5 "Failed to read ${ENVIRONMENT@Q}"
+    if ((lang_lines == 1)) && grep -qxF -- 'LANG=en_ID.UTF-8' "$ENVIRONMENT"; then
+      return 0
+    fi
+    if ((lang_lines)); then
+      sed -i --follow-symlinks -E -e '/^LANG=/d' -- "$ENVIRONMENT" \
+        || die 5 "Failed to update ${ENVIRONMENT@Q}"
+    fi
   fi
   end_with_newline "$ENVIRONMENT"
   printf 'LANG=en_ID.UTF-8\n' >> "$ENVIRONMENT" || die 5 "Failed to write ${ENVIRONMENT@Q}"
@@ -127,9 +138,10 @@ main() {
 
   success 'Installation complete: en_ID is the system default locale'
   warn 'Log out and back in, or reconnect over SSH, for the new default to take effect'
-  # date, not printf's %()T: glibc never looks again for a locale archive that
-  # was missing when this shell first looked, and on a new system this run created it
-  sample=$(LC_ALL=en_ID.UTF-8 date +'%x = %A, %d %B %Y') || sample='unavailable'
+  # Fresh bash + builtin printf: glibc never reloads a locale archive created
+  # after startup, and Ubuntu 26.04's uutils date(1) ignores LC_TIME %x
+  sample=$(LC_ALL=en_ID.UTF-8 bash -c 'printf "%(%x = %A, %d %B %Y)T\n" -1') \
+    || sample='unavailable'
   info "Date format sample: $sample"
 }
 

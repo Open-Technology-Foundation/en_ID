@@ -9,7 +9,7 @@ declare -rx PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 declare -r SCRIPT_NAME=${0##*/}
 declare -r LOCALE_SRC=/usr/share/i18n/locales/en_ID
-declare -r LOCALE_DIR=/usr/lib/locale/en_ID.utf8
+declare -ra LOCALE_DIRS=(/usr/lib/locale/en_ID.utf8 /usr/lib/locale/en_ID.UTF-8)
 declare -r LOCALE_GEN=/etc/locale.gen ENVIRONMENT=/etc/environment
 declare -r SSHD_CONFIG=/etc/ssh/sshd_config
 # Files that hold the system default: Debian and Ubuntu, then the rest
@@ -20,8 +20,8 @@ declare -ra OLD_HOOKS=(
   /etc/dnf/plugins/post-transaction-actions.d/en_id_locale.action
   /etc/pacman.d/hooks/en_id_locale.hook
 )
-# LANG and LC_* lines naming en_ID, quoted or not
-declare -r EN_ID_LINE='^(LANG|LC_[A-Z]+)="?en_ID\.UTF-8"?$'
+# LANG and LC_* lines naming en_ID (UTF-8 or utf8), quoted or not
+declare -r EN_ID_LINE="^(LANG|LC_[A-Z]+)=['\"]?en_ID\\.(UTF-8|utf8)['\"]?\$"
 
 declare -i VERBOSE=1
 
@@ -50,35 +50,49 @@ error()   { _msg "$@"; }
 die()     { (($# < 2)) || error "${@:2}"; exit "${1:-0}"; }
 
 # Revert functions
+# Anchor locale -a matches to whole lines (bare name or with a codeset suffix).
+has_locale() {
+  local -- list=$1 name=$2
+  [[ $'\n'$list$'\n' == *$'\n'"$name"$'\n'* || $'\n'$list$'\n' == *$'\n'"$name".* ]]
+}
+
 # The installers back up the default-locale file once, before their first
 # change. Restore it, then remove en_ID lines the backup may itself hold
 # (it was taken over an older install) or that were added without one.
 # A file that no longer names en_ID was changed after the install, and a
 # backup beside it may not be ours: both are left alone.
 # /etc/default/locale is often a symlink to /etc/locale.conf: handle the
-# file it points to once, and write through the link so it stays a link.
+# file it points to once, check backups beside either path, and write
+# through the link so it stays a link.
 revert_default_locale() {
-  local -- file real seen=' '
+  local -- file real backup seen=' '
   for file in "${DEFAULT_FILES[@]}"; do
     [[ -e $file ]] || continue
     real=$(realpath -- "$file") || die 5 "Cannot resolve ${file@Q}"
     [[ $seen != *" $real "* ]] || continue
     seen+="$real "
 
+    backup=''
+    if [[ -f $file.backup ]]; then
+      backup=$file.backup
+    elif [[ -f $real.backup ]]; then
+      backup=$real.backup
+    fi
+
     if ! grep -qE -- "$EN_ID_LINE" "$file"; then
-      [[ ! -f $file.backup ]] \
-        || info "Left $file and $file.backup alone: $file no longer names en_ID"
+      [[ -z $backup ]] \
+        || info "Left $file and $backup alone: $file no longer names en_ID"
       continue
     fi
-    if [[ -f $file.backup ]]; then
-      cp -- "$file".backup "$file" || die 5 "Failed to restore ${file@Q}"
-      rm -f -- "$file".backup || die 5 "Failed to remove ${file@Q}.backup"
-      info "Restored $file from its backup"
+    if [[ -n $backup ]]; then
+      cp -- "$backup" "$file" || die 5 "Failed to restore ${file@Q}"
+      rm -f -- "$backup" || die 5 "Failed to remove ${backup@Q}"
+      info "Restored $file from $backup"
     fi
     if grep -qE -- "$EN_ID_LINE" "$file"; then
       sed -i --follow-symlinks -E \
-        -e 's/^LANG="?en_ID\.UTF-8"?$/LANG=C.UTF-8/' \
-        -e '/^LC_[A-Z]+="?en_ID\.UTF-8"?$/d' -- "$file" \
+        -e "s/^LANG=['\"]?en_ID\\.(UTF-8|utf8)['\"]?\$/LANG=C.UTF-8/" \
+        -e "/^LC_[A-Z]+=['\"]?en_ID\\.(UTF-8|utf8)['\"]?\$/d" -- "$file" \
         || die 5 "Failed to update ${file@Q}"
       info "Removed en_ID from $file"
     fi
@@ -87,17 +101,17 @@ revert_default_locale() {
 
 revert_environment() {
   [[ -f $ENVIRONMENT ]] && grep -qE -- "$EN_ID_LINE" "$ENVIRONMENT" || return 0
-  sed -i --follow-symlinks -E "/$EN_ID_LINE/d" -- "$ENVIRONMENT" \
+  sed -i --follow-symlinks -E -e "/$EN_ID_LINE/d" -- "$ENVIRONMENT" \
     || die 5 "Failed to update ${ENVIRONMENT@Q}"
   info "Removed en_ID from $ENVIRONMENT"
 }
 
 # Debian's locales package comments out lines it rewrites, so a commented
-# en_ID line is ours too.
+# en_ID line is ours too. Never write through a symlinked /etc/locale.gen.
 revert_locale_gen() {
-  local -r line='^[# ]*en_ID\.UTF-8 UTF-8 *$'
-  [[ -f $LOCALE_GEN ]] && grep -qE -- "$line" "$LOCALE_GEN" || return 0
-  sed -i --follow-symlinks -E "/$line/d" -- "$LOCALE_GEN" \
+  local -r line='^[#[:space:]]*en_ID\.UTF-8[[:space:]]+UTF-8[[:space:]]*$'
+  [[ ! -L $LOCALE_GEN && -f $LOCALE_GEN ]] && grep -qE -- "$line" "$LOCALE_GEN" || return 0
+  sed -i --follow-symlinks -E -e "/$line/d" -- "$LOCALE_GEN" \
     || die 5 "Failed to update ${LOCALE_GEN@Q}"
   info "Removed en_ID from $LOCALE_GEN"
 }
@@ -112,18 +126,20 @@ remove_old_hooks() {
 }
 
 # The archive may hold en_ID under its normalised name (en_ID.utf8), the
-# name it was compiled as (en_ID.UTF-8), or both.
+# name it was compiled as (en_ID.UTF-8), or both; directory installs may
+# use either casing as well.
 remove_compiled_locale() {
-  local -- list name
-  if [[ -d $LOCALE_DIR ]]; then
-    rm -rf -- "$LOCALE_DIR" || die 5 "Failed to remove ${LOCALE_DIR@Q}"
-    info "Removed $LOCALE_DIR"
-  fi
+  local -- dir list name
+  for dir in "${LOCALE_DIRS[@]}"; do
+    [[ -d $dir ]] || continue
+    rm -rf -- "$dir" || die 5 "Failed to remove ${dir@Q}"
+    info "Removed $dir"
+  done
   # No archive at all is normal (directory-only installs); the final
   # 'locale -a' check in main() catches anything left behind
   list=$(localedef --list-archive 2>/dev/null) ||:
   while IFS= read -r name; do
-    [[ $name == en_ID* ]] || continue
+    [[ $name == en_ID || $name == en_ID.* ]] || continue
     localedef --delete-from-archive -- "$name" \
       || die 5 "Failed to remove ${name@Q} from the locale archive"
     info "Removed $name from the locale archive"
@@ -146,7 +162,7 @@ main() {
   fi
 
   all=$(locale -a) || die 1 'locale -a failed, so the removal cannot be confirmed'
-  [[ $all != *en_ID* ]] || die 1 'en_ID is still listed by locale -a'
+  ! has_locale "$all" en_ID || die 1 'en_ID is still listed by locale -a'
   success 'en_ID is removed and the system default reverted'
   warn 'Log out and back in for the change to take effect'
   if [[ -f $SSHD_CONFIG ]] && grep -qxF -- 'AcceptEnv LANG LC_*' "$SSHD_CONFIG"; then

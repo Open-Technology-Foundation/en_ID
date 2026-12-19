@@ -21,7 +21,7 @@ declare -ra OLD_HOOKS=(
   /etc/pacman.d/hooks/en_id_locale.hook
 )
 # Per-category lines that releases up to 2.2.1 wrote next to LANG
-declare -r LEGACY_LC='^LC_[A-Z]+="?en_ID\.UTF-8"?$'
+declare -r LEGACY_LC="^LC_[A-Z]+=['\"]?en_ID\\.(UTF-8|utf8)['\"]?\$"
 
 declare -- FAMILY='' INSTALLER='' DEFAULT_FILE='' WORK_DIR='' REPO='' LOG=''
 
@@ -79,17 +79,23 @@ run() {
   exit 1
 }
 
+# Anchor locale -a matches to whole lines (bare name or with a codeset suffix).
+has_locale() {
+  local -- list=$1 name=$2
+  [[ $'\n'$list$'\n' == *$'\n'"$name"$'\n'* || $'\n'$list$'\n' == *$'\n'"$name".* ]]
+}
+
 # A failing locale -a returns 2, so it can never read as an empty list
 listed() {
   local -- all
   all=$(locale -a 2>/dev/null) || return 2
-  [[ $all == *"$1"* ]]
+  has_locale "$all" "$1"
 }
 
 not_listed() {
   local -- all
   all=$(locale -a 2>/dev/null) || return 2
-  [[ $all != *"$1"* ]]
+  ! has_locale "$all" "$1"
 }
 
 has_line()   { [[ -f $1 ]] && grep -qxF -- "$2" "$1"; }
@@ -124,7 +130,7 @@ default_locale_valid() {
   local -- out
   # locale's exit status says nothing here; its warnings are the evidence
   # shellcheck disable=SC2016 # $1 expands in the inner shell
-  out=$(env -i bash -c 'set -a; . -- "$1"; locale' _ "$DEFAULT_FILE" 2>&1) ||:
+  out=$(env -i PATH="$PATH" bash -c 'set -a; . -- "$1"; locale' _ "$DEFAULT_FILE" 2>&1) ||:
   [[ $out != *'Cannot set'* ]]
 }
 
@@ -136,7 +142,7 @@ detect_family() {
   case " $ids " in
     *' debian '* | *' ubuntu '*)
       FAMILY=debian INSTALLER=install-ubuntu.sh DEFAULT_FILE=/etc/default/locale ;;
-    *' fedora '* | *' rhel '* | *' centos '*)
+    *' fedora '* | *' rhel '* | *' centos '* | *' rocky '* | *' almalinux '*)
       FAMILY=fedora INSTALLER=install-fedora.sh DEFAULT_FILE=/etc/locale.conf ;;
     *' arch '*)
       FAMILY=arch INSTALLER=install-arch.sh DEFAULT_FILE=/etc/locale.conf ;;
@@ -166,33 +172,33 @@ package_operation() {
   esac
 }
 
-# Recreate what an install by release 2.1.0 or earlier left behind.
+# Recreate what an install by release 2.1.0 or earlier left behind, plus a
+# pre-existing LANG entry in /etc/environment that must be replaced cleanly.
 seed_legacy_state() {
   printf '%s\n' LC_ALL=en_ID.UTF-8 LC_TIME=en_ID.UTF-8 >> "$DEFAULT_FILE" \
     || die 5 "Cannot write ${DEFAULT_FILE@Q}"
-  printf '%s\n' LC_ALL=en_ID.UTF-8 >> /etc/environment || die 5 'Cannot write /etc/environment'
+  printf '%s\n' LANG=C.UTF-8 LC_ALL=en_ID.UTF-8 >> /etc/environment \
+    || die 5 'Cannot write /etc/environment'
   mkdir -p -- "${OLD_HOOKS[@]%/*}" /etc/ssh || die 5 'Cannot create the hook directories'
 
-  cat > "${OLD_HOOKS[0]}" <<'APT_HOOK' || die 5 "Cannot write ${OLD_HOOKS[0]@Q}"
-// Automatically regenerate en_ID locale after package updates
-DPkg::Post-Invoke { "if [ -f /etc/locale.gen ] && grep -q '^en_ID.UTF-8' /etc/locale.gen; then locale-gen en_ID.UTF-8 2>/dev/null || true; fi"; };
-APT_HOOK
+  {
+    printf '%s\n' '// Automatically regenerate en_ID locale after package updates'
+    printf 'DPkg::Post-Invoke { "%s %s"; };\n' \
+      "if [ -f /etc/locale.gen ] && grep -q '^en_ID.UTF-8' /etc/locale.gen; then" \
+      'locale-gen en_ID.UTF-8 2>/dev/null || true; fi'
+  } > "${OLD_HOOKS[0]}" || die 5 "Cannot write ${OLD_HOOKS[0]@Q}"
   cat > "${OLD_HOOKS[1]}" <<'DNF_HOOK' || die 5 "Cannot write ${OLD_HOOKS[1]@Q}"
 # Regenerate en_ID locale after glibc updates
 glibc*:update:/usr/bin/localedef -i en_ID -f UTF-8 en_ID.UTF-8 2>/dev/null || true
 DNF_HOOK
-  cat > "${OLD_HOOKS[2]}" <<'PACMAN_HOOK' || die 5 "Cannot write ${OLD_HOOKS[2]@Q}"
-[Trigger]
-Operation = Upgrade
-Operation = Install
-Type = Package
-Target = glibc
-
-[Action]
-Description = Regenerate en_ID locale
-When = PostTransaction
-Exec = /usr/bin/bash -c "if grep -q '^en_ID.UTF-8' /etc/locale.gen; then locale-gen en_ID.UTF-8 2>/dev/null || true; fi"
-PACMAN_HOOK
+  {
+    printf '%s\n' '[Trigger]' 'Operation = Upgrade' 'Operation = Install' \
+      'Type = Package' 'Target = glibc' '' '[Action]' \
+      'Description = Regenerate en_ID locale' 'When = PostTransaction'
+    printf 'Exec = /usr/bin/bash -c "%s %s"\n' \
+      "if grep -q '^en_ID.UTF-8' /etc/locale.gen; then" \
+      'locale-gen en_ID.UTF-8 2>/dev/null || true; fi'
+  } > "${OLD_HOOKS[2]}" || die 5 "Cannot write ${OLD_HOOKS[2]@Q}"
 
   [[ -e /etc/ssh/sshd_config ]] || touch -- /etc/ssh/sshd_config \
     || die 5 'Cannot create /etc/ssh/sshd_config'
@@ -251,6 +257,10 @@ main() {
   check 'en_ID is listed' listed en_ID
   check "$DEFAULT_FILE sets LANG=en_ID.UTF-8" has_line "$DEFAULT_FILE" LANG=en_ID.UTF-8
   check "$DEFAULT_FILE has no LC_* line for en_ID" lacks "$DEFAULT_FILE" "$LEGACY_LC"
+  check '/etc/environment sets LANG=en_ID.UTF-8' has_line /etc/environment LANG=en_ID.UTF-8
+  # grep -c exits 1 on a zero count; the count itself is the assertion
+  check '/etc/environment has only one LANG line' \
+    equal "$(grep -cE -- '^LANG=' /etc/environment ||:)" 1
   check '/etc/environment has no LC_* line for en_ID' lacks /etc/environment "$LEGACY_LC"
   for hook in "${OLD_HOOKS[@]}"; do
     check "old hook removed: $hook" absent "$hook"
@@ -304,6 +314,14 @@ main() {
   check 'en_ID is listed' listed en_ID
   run 'make uninstall succeeds' 0 make -C "$REPO" uninstall
   check 'en_ID is no longer listed' not_listed en_ID
+
+  section 'make uninstall reverts a normalised LANG=en_ID.utf8 default'
+  run 'make install succeeds' 0 make -C "$REPO" install
+  cp -- "$DEFAULT_FILE" "$WORK_DIR"/default.saved || die 5 "Cannot save ${DEFAULT_FILE@Q}"
+  printf 'LANG=en_ID.utf8\n' > "$DEFAULT_FILE" || die 5 "Cannot write ${DEFAULT_FILE@Q}"
+  run 'make uninstall succeeds' 0 make -C "$REPO" uninstall
+  check 'en_ID.utf8 replaced by C.UTF-8' has_line "$DEFAULT_FILE" LANG=C.UTF-8
+  cp -- "$WORK_DIR"/default.saved "$DEFAULT_FILE" || die 5 "Cannot restore ${DEFAULT_FILE@Q}"
 
   if [[ $FAMILY == debian ]]; then
     section 'locales-all: en_ID survives its update, which deletes the locale archive'

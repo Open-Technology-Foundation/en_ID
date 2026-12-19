@@ -2,18 +2,15 @@
 * text=auto
 
 # Locale files
-*.locale text
-en_ID text
-localedata/* text
+localedata/* text eol=lf
 
 # Documentation
-*.md text
-LICENSE text
-CONTRIBUTING text
+*.md text eol=lf
+LICENSE text eol=lf
 
-# Scripts
+# Scripts and build files
 *.sh text eol=lf
-Makefile text
+Makefile text eol=lf
 
 # Archive files
 *.tar.gz binary

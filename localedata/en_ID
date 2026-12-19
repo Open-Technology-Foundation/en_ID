@@ -13,8 +13,8 @@ tel         "+62213901007"
 fax         ""
 language    "English"
 territory   "Indonesia"
-revision    "2.3"
-date        "2026-11-13"
+revision    "2.4"
+date        "2026-12-20"
 %
 category "i18n:2012";LC_IDENTIFICATION
 category "i18n:2012";LC_CTYPE
@@ -50,8 +50,10 @@ negative_sign         "-"
 int_frac_digits       2
 frac_digits           2
 p_cs_precedes         1
+int_p_sep_by_space    1
 p_sep_by_space        0
 n_cs_precedes         1
+int_n_sep_by_space    1
 n_sep_by_space        0
 p_sign_posn           1
 n_sign_posn           1
@@ -109,6 +111,7 @@ t_fmt       "%T"
 % ISO 8601: weeks start Monday, week 1 contains first Thursday
 week 7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES
@@ -130,12 +133,14 @@ name_fmt    "%d%t%g%t%m%t%f"
 END LC_NAME
 
 LC_ADDRESS
-postal_fmt    "%f%N%a%N%d%N%b%N%s %h %e %r%N%z %T%N%c%N"
+% Pos Indonesia / UPU S42 places the 5-digit postal code after the city (%T %z)
+postal_fmt    "%f%N%a%N%d%N%b%N%s %h %e %r%N%T %z%N%c%N"
 country_name  "Indonesia"
 country_ab2   "ID"
 country_ab3   "IDN"
 country_num   360
 country_car   "RI"
+country_isbn  "979"
 lang_name     "English"
 lang_ab       "en"
 lang_term     "eng"

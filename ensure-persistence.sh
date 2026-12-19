@@ -49,6 +49,12 @@ error()   { _msg "$@"; }
 die()     { (($# < 2)) || error "${@:2}"; exit "${1:-0}"; }
 
 # Persistence functions
+# Anchor locale -a matches to whole lines (bare name or with a codeset suffix).
+has_locale() {
+  local -- list=$1 name=$2
+  [[ $'\n'$list$'\n' == *$'\n'"$name"$'\n'* || $'\n'$list$'\n' == *$'\n'"$name".* ]]
+}
+
 # Prints debian, fedora or arch. /etc/os-release is read in a subshell so
 # that its variables (NAME, VERSION, ID...) never enter this script.
 detect_family() {
@@ -95,12 +101,12 @@ compile_outside_archive() {
 }
 
 # locales-all deletes the locale archive on every update, and while it is
-# installed the locales package skips locale-gen.
-locales_all_wanted() {
-  local -- want
+# installed (including held packages) the locales package skips locale-gen.
+locales_all_installed() {
+  local -- status
   # shellcheck disable=SC2016 # ${...} is a dpkg-query format, not a shell expansion
-  want=$(dpkg-query -W -f='${db:Status-Want}' locales-all 2>/dev/null) || return 1
-  [[ $want == install ]]
+  status=$(dpkg-query -W -f='${db:Status-Status}' locales-all 2>/dev/null) || return 1
+  [[ $status == installed ]]
 }
 
 # Debian, Ubuntu. A symlinked /etc/locale.gen (debconf's "All locales") points
@@ -112,7 +118,7 @@ persist_debian() {
   else
     list_in_locale_gen
   fi
-  if [[ -L $LOCALE_GEN ]] || locales_all_wanted; then
+  if [[ -L $LOCALE_GEN ]] || locales_all_installed; then
     compile_outside_archive
   fi
 }
@@ -136,13 +142,13 @@ main() {
 
   # Repairs a locale that has already disappeared
   all=$(locale -a) || die 1 'locale -a failed, so the locale list cannot be read'
-  if [[ $all != *en_ID* ]]; then
+  if ! has_locale "$all" en_ID; then
     localedef -i en_ID -f UTF-8 en_ID.UTF-8 || die 1 'localedef failed to compile en_ID'
     info 'Compiled en_ID into the locale archive'
   fi
 
   all=$(locale -a) || die 1 'locale -a failed, so the setup cannot be confirmed'
-  [[ $all == *en_ID* ]] || die 1 'en_ID is not available after setup'
+  has_locale "$all" en_ID || die 1 'en_ID is not available after setup'
   success 'en_ID will be kept across glibc and locale package updates'
 }
 

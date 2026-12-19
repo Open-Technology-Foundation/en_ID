@@ -5,6 +5,30 @@ All notable changes to the en_ID locale will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-20
+
+### Added
+- `LC_MONETARY`: `int_p_sep_by_space 1` and `int_n_sep_by_space 1`, so `strfmon("%i")` formats international Rupiah amounts with a space (`IDR 1,234,567.89`, `-IDR 1,234,567.89`).
+- `LC_ADDRESS`: `country_isbn "979"` for Indonesia's ISBN prefix.
+- `LC_TIME`: explicit `first_workday 2` (Monday).
+- `README.md`: "Why Standard (British) English?" design rationale covering Indonesian educational policy history, ASEAN/regional practice, Unicode CLDR's `en_001` chain, glibc's `LC_CTYPE`/`LC_MESSAGES` scope, and `LANGUAGE=en_GB:en`.
+- Test suite expanded to 83 tests covering all 12 locale categories (including `LC_IDENTIFICATION`, all 7 weekdays, `int_*_sep_by_space`, `first_workday`, `country_isbn`, decimal formatting, and `strfmon` verification in `tests/test_scripts.sh`).
+- CI: Ubuntu 26.04 LTS added to both the hosted test matrix (`ubuntu-26.04`) and the container integration test (`ubuntu:26.04`).
+
+### Changed
+- `LC_ADDRESS`: `postal_fmt` now places the 5-digit postal code after the city (`%T %z`) per Pos Indonesia / UPU S42, rather than European `%z %T`. Locale revision bumped to `2.4`.
+- `tests/test_en_ID.sh`: falls back to glibc's public `nl_langinfo(3)` ABI via `python3` when `/usr/bin/locale` cannot read custom `LOCPATH` directories (Ubuntu 26.04's `/etc/apparmor.d/locale`), and runs `LC_TIME` / `LC_NUMERIC` formatting tests via Bash's built-in `printf` so tests are unaffected by Ubuntu 26.04's `rust-coreutils`.
+- Installers: print the post-install date sample via a fresh `bash` built-in `printf` (compatible with Ubuntu 26.04 `rust-coreutils`), pass `DEBIAN_FRONTEND=noninteractive` to `apt-get install`, replace any pre-existing `LANG=` line in `/etc/environment` without creating duplicates, and on Arch install only missing packages to avoid partial `glibc` upgrades.
+- `Makefile`: quotes all path expressions for directories containing spaces, rejects `DESTDIR` on `install-persistent`, anchors `locale -a` in `check`, lists configurable variables in `make help`, and recommends `sudo make install-persistent`.
+- Documentation: reconciled `README.md` on `en_GB` inheritance, Unicode CLDR's `en_001` chain, and `LANGUAGE=en_GB:en`; updated British English spelling and HTTPS links across `README.md` and `CONTRIBUTING.md`.
+
+### Fixed
+- `BCS1005` / `POSIXLY_CORRECT=1`: moved `-e` before `--` in `sed` calls across `install-{ubuntu,fedora,arch}.sh` and `uninstall.sh` so `--` is never parsed as a filename.
+- `tests/test_scripts.sh`: mutation check now verifies `Actual:   XX` and `Failed: 1` (preventing false positives when `LOCPATH` fails), and renames loop variable `f` to `installer` (`BCS0203`).
+- `uninstall.sh`: recognises `en_ID.utf8` and single-quoted `'en_ID.UTF-8'` in default/environment files, removes `/usr/lib/locale/en_ID.UTF-8` as well as `en_ID.utf8`, checks backups beside symlink targets, and refuses to edit through a symlinked `/etc/locale.gen`.
+- `ensure-persistence.sh`: checks `dpkg-query` `db:Status-Status` (`installed`) instead of `db:Status-Want`, so held `locales-all` packages are detected.
+- Anchored `locale -a` matching to whole locale names (`^en_ID(\.|$)`) across scripts, `Makefile`, and CI.
+
 ## [2.3.1] - 2026-11-26
 
 ### Fixed
@@ -98,7 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - Vestigial `[1.1.0] - Unreleased` CHANGELOG section
 
-## [2.0.0] - 2025-12-13
+## 2.0.0 - 2025-12-13
 
 ### Added
 - LC_TIME: Added `date_fmt` for ISO 8601 consistency in `date(1)` output
@@ -124,7 +148,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - LC_TELEPHONE: `tel_int_fmt` formatting (removed extra semicolons)
 - Documentation/code mismatch in LC_NAME comments
 
-## [1.0.0] - 2025-06-27
+## 1.0.0 - 2025-06-27
 
 ### Added
 - Initial release of en_ID locale
@@ -149,6 +173,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compatible with GNU libc locale system
 - UTF-8 character encoding
 
+[2.4.0]: https://github.com/Open-Technology-Foundation/en_ID/releases/tag/v2.4.0
 [2.3.1]: https://github.com/Open-Technology-Foundation/en_ID/releases/tag/v2.3.1
 [2.3.0]: https://github.com/Open-Technology-Foundation/en_ID/releases/tag/v2.3.0
 [2.2.1]: https://github.com/Open-Technology-Foundation/en_ID/releases/tag/v2.2.1

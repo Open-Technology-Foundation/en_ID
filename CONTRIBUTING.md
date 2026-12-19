@@ -66,7 +66,7 @@ The installers, `ensure-persistence.sh` and `uninstall.sh` change system files, 
 docker run --rm -e EN_ID_TEST_DISPOSABLE=1 -v "$PWD":/src:ro debian:13 bash /src/tests/test_install.sh
 ```
 
-CI runs the same test on Ubuntu, Debian, Fedora, Rocky Linux and Arch.
+CI runs the same test on Ubuntu (24.04 and 26.04), Debian, Fedora, Rocky Linux and Arch.
 
 ### Documentation
 
@@ -83,7 +83,7 @@ CI runs the same test on Ubuntu, Debian, Fedora, Rocky Linux and Arch.
 ## Reporting Issues
 
 Please use the GitHub issue tracker to report:
-- Bugs or incorrect behavior
+- Bugs or incorrect behaviour
 - Missing features
 - Documentation improvements
 - Questions about implementation
@@ -91,7 +91,7 @@ Please use the GitHub issue tracker to report:
 Include:
 - Clear description of the issue
 - Steps to reproduce (if applicable)
-- Expected vs actual behavior
+- Expected vs actual behaviour
 - System information (OS, locale version)
 
 ## Review Process

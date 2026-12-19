@@ -15,26 +15,28 @@ srcdir := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 all: compile
 
 install:
-	install -d $(DESTDIR)$(LOCALEDIR)
-	install -m 644 $(srcdir)localedata/en_ID $(DESTDIR)$(LOCALEDIR)/en_ID
+	install -d "$(DESTDIR)$(LOCALEDIR)"
+	install -m 644 "$(srcdir)localedata/en_ID" "$(DESTDIR)$(LOCALEDIR)/en_ID"
 	@if [ -z "$(DESTDIR)" ]; then \
-	  localedef --charmap=$(CHARMAP) --inputfile=$(LOCALEDIR)/en_ID en_ID.$(CHARMAP); \
-	  $(MAKE) --no-print-directory -f $(srcdir)Makefile check; \
+	  localedef --charmap="$(CHARMAP)" --inputfile="$(LOCALEDIR)/en_ID" "en_ID.$(CHARMAP)"; \
+	  $(MAKE) --no-print-directory -f "$(srcdir)Makefile" check; \
 	fi
 
 # Regeneration after package updates reads sources from the system directory
-# only, so refuse any other LOCALEDIR before installing anything.
+# only and modifies live system files, so refuse DESTDIR or custom LOCALEDIR.
 install-persistent:
-	@[ '$(LOCALEDIR)' = /usr/share/i18n/locales ] || { echo 'install-persistent needs LOCALEDIR=/usr/share/i18n/locales' >&2; exit 22; }
-	@$(MAKE) --no-print-directory -f $(srcdir)Makefile install
-	@$(srcdir)ensure-persistence.sh
+	@[ -z "$(DESTDIR)" ] || { echo 'install-persistent does not support DESTDIR' >&2; exit 22; }
+	@[ "$(LOCALEDIR)" = /usr/share/i18n/locales ] || { echo 'install-persistent needs LOCALEDIR=/usr/share/i18n/locales' >&2; exit 22; }
+	@$(MAKE) --no-print-directory -f "$(srcdir)Makefile" install
+	@"$(srcdir)ensure-persistence.sh"
 
 uninstall:
-	rm -f $(DESTDIR)$(LOCALEDIR)/en_ID
-	@if [ -z "$(DESTDIR)" ]; then $(srcdir)uninstall.sh; fi
+	rm -f "$(DESTDIR)$(LOCALEDIR)/en_ID"
+	@if [ -z "$(DESTDIR)" ]; then "$(srcdir)uninstall.sh"; fi
 
 check:
-	@if locale -a 2>/dev/null | grep -q en_ID; then \
+	@all=$$(locale -a) || { echo 'en_ID: locale -a failed' >&2; exit 1; }; \
+	if printf '%s\n' "$$all" | grep -qE '^en_ID(\.|$$)'; then \
 	  echo 'en_ID: OK'; \
 	else \
 	  echo 'en_ID: NOT FOUND (run "locale -a" to verify)' >&2; \
@@ -42,26 +44,26 @@ check:
 	fi
 
 test: compile
-	$(srcdir)tests/test_en_ID.sh
-	$(srcdir)tests/test_scripts.sh
+	"$(srcdir)tests/test_en_ID.sh"
+	"$(srcdir)tests/test_scripts.sh"
 
 test-installed:
-	EN_ID_TEST_INSTALLED=1 $(srcdir)tests/test_en_ID.sh
+	EN_ID_TEST_INSTALLED=1 "$(srcdir)tests/test_en_ID.sh"
 
 compile:
-	mkdir -p $(srcdir)build
-	localedef -f $(CHARMAP) -i $(srcdir)localedata/en_ID $(srcdir)build/en_ID.$(CHARMAP)
+	mkdir -p "$(srcdir)build"
+	localedef -f "$(CHARMAP)" -i "$(srcdir)localedata/en_ID" "$(srcdir)build/en_ID.$(CHARMAP)"
 
 clean:
-	rm -rf $(srcdir)build
+	rm -rf "$(srcdir)build"
 
 info:
 	@echo 'en_ID locale information:'
-	@grep -E '^(title|language|territory|revision|date)[[:space:]]' $(srcdir)localedata/en_ID
+	@grep -E '^(title|language|territory|revision|date)[[:space:]]' "$(srcdir)localedata/en_ID"
 	@echo 'charmap: $(CHARMAP)'
 
 help:
-	@echo 'Usage: make [target]'
+	@echo 'Usage: make [target] [VAR=value ...]'
 	@echo ''
 	@echo 'Targets:'
 	@echo '  (default)            Compile locale to build directory'
@@ -76,6 +78,12 @@ help:
 	@echo '  clean                Remove build artifacts'
 	@echo '  help                 Show this message'
 	@echo ''
+	@echo 'Variables:'
+	@echo '  PREFIX     Installation prefix (default: /usr)'
+	@echo '  LOCALEDIR  Locale source directory (default: $$(PREFIX)/share/i18n/locales)'
+	@echo '  CHARMAP    Character map for compile/install (default: UTF-8)'
+	@echo '  DESTDIR    Staging root for packaging (default: empty)'
+	@echo ''
 	@echo 'Install from GitHub:'
 	@echo '  git clone https://github.com/Open-Technology-Foundation/en_ID.git'
-	@echo '  cd en_ID && sudo make install'
+	@echo '  cd en_ID && sudo make install-persistent'

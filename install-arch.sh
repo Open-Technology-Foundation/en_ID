@@ -6,7 +6,7 @@ shopt -s inherit_errexit
 declare -rx PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Named literally: piped into bash, as documented, $0 is "bash"
-declare -r SCRIPT_NAME=install-arch.sh VERSION=2.3.1
+declare -r SCRIPT_NAME=install-arch.sh VERSION=2.4.0
 declare -r REPO_URL=${EN_ID_REPO_URL:-https://github.com/Open-Technology-Foundation/en_ID.git}
 declare -r LOCALE_CONF=/etc/locale.conf ENVIRONMENT=/etc/environment
 
@@ -48,10 +48,19 @@ cleanup() {
 trap 'cleanup $?' EXIT
 
 # Installation functions
+# Avoid upgrading glibc in isolation (Arch does not support partial upgrades)
+# when localedef and the locale sources are already present.
 install_packages() {
-  info 'Installing required packages'
-  pacman -S --needed --noconfirm git make glibc \
-    || die 18 'Failed to install: git make glibc'
+  local -a pkgs=()
+  command -v git >/dev/null || pkgs+=(git)
+  command -v make >/dev/null || pkgs+=(make)
+  if ! command -v localedef >/dev/null || [[ ! -f /usr/share/i18n/locales/en_GB ]]; then
+    pkgs+=(glibc)
+  fi
+  ((${#pkgs[@]})) || return 0
+  info "Installing required packages: ${pkgs[*]}"
+  pacman -S --needed --noconfirm "${pkgs[@]}" \
+    || die 18 "Failed to install: ${pkgs[*]}"
 }
 
 # Clones the release matching this installer, then installs the locale and
@@ -81,7 +90,7 @@ strip_legacy_lc() {
   local -- file
   for file in "$@"; do
     [[ -f $file ]] || continue
-    sed -i --follow-symlinks -E '/^LC_[A-Z]+="?en_ID\.UTF-8"?$/d' -- "$file" \
+    sed -i --follow-symlinks -E -e "/^LC_[A-Z]+=['\"]?en_ID\.(UTF-8|utf8)['\"]?$/d" -- "$file" \
       || die 5 "Failed to update ${file@Q}"
   done
 }
@@ -93,24 +102,28 @@ end_with_newline() {
   printf '\n' >> "$file" || die 5 "Failed to write ${file@Q}"
 }
 
-# Every other setting stays; the single LANG line goes last.
-set_default_lang() {
-  if [[ -f $LOCALE_CONF ]]; then
-    sed -i --follow-symlinks -E '/^LANG=/d' -- "$LOCALE_CONF" \
-      || die 5 "Failed to update ${LOCALE_CONF@Q}"
-    end_with_newline "$LOCALE_CONF"
+# Ensures a file carries a single LANG=en_ID.UTF-8 line without touching
+# unrelated settings or rewriting an already-clean file.
+set_lang_line() {
+  local -- file=$1
+  local -i lang_lines=0 rc=0
+  if [[ -f $file ]]; then
+    lang_lines=$(grep -cE -- '^LANG=' "$file") || rc=$?
+    ((rc <= 1)) || die 5 "Failed to read ${file@Q}"
+    if ((lang_lines == 1)) && grep -qxF -- 'LANG=en_ID.UTF-8' "$file"; then
+      return 0
+    fi
+    if ((lang_lines)); then
+      sed -i --follow-symlinks -E -e '/^LANG=/d' -- "$file" \
+        || die 5 "Failed to update ${file@Q}"
+    fi
   fi
-  printf 'LANG=en_ID.UTF-8\n' >> "$LOCALE_CONF" || die 5 "Failed to write ${LOCALE_CONF@Q}"
+  end_with_newline "$file"
+  printf 'LANG=en_ID.UTF-8\n' >> "$file" || die 5 "Failed to write ${file@Q}"
 }
 
-# For programs that read /etc/environment rather than the locale settings
-set_environment_lang() {
-  if [[ -f $ENVIRONMENT ]] && grep -qxF -- 'LANG=en_ID.UTF-8' "$ENVIRONMENT"; then
-    return 0
-  fi
-  end_with_newline "$ENVIRONMENT"
-  printf 'LANG=en_ID.UTF-8\n' >> "$ENVIRONMENT" || die 5 "Failed to write ${ENVIRONMENT@Q}"
-}
+set_default_lang()     { set_lang_line "$LOCALE_CONF"; }
+set_environment_lang() { set_lang_line "$ENVIRONMENT"; }
 
 main() {
   local -- sample
@@ -130,9 +143,10 @@ main() {
 
   success 'Installation complete: en_ID is the system default locale'
   warn 'Log out and back in, or reconnect over SSH, for the new default to take effect'
-  # date, not printf's %()T: glibc never looks again for a locale archive that
-  # was missing when this shell first looked, and on a new system this run created it
-  sample=$(LC_ALL=en_ID.UTF-8 date +'%x = %A, %d %B %Y') || sample='unavailable'
+  # Fresh bash + builtin printf: glibc never reloads a locale archive created
+  # after startup, and Ubuntu 26.04's uutils date(1) ignores LC_TIME %x
+  sample=$(LC_ALL=en_ID.UTF-8 bash -c 'printf "%(%x = %A, %d %B %Y)T\n" -1') \
+    || sample='unavailable'
   info "Date format sample: $sample"
   warn 'If your initramfs carries locale settings, regenerate it: mkinitcpio -P'
 }
