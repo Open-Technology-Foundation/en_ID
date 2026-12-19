@@ -241,12 +241,18 @@ Rather than traditional Indonesian formats, en_ID uses:
 
 This design prioritizes international compatibility for English-language business and technical contexts.
 
-### British vs American English
+### Why Standard (British) English?
 
-British English was chosen because:
-- It's the standard in Indonesian education
-- Used by neighboring Singapore and Malaysia
-- Common in Commonwealth countries
+Officially, Indonesia's Ministry of Education has accepted both British and American English since 1952, and no national curriculum mandates one variety over the other:
+
+- **Historical baseline (1945–1952)**: When English replaced Dutch as Indonesia's first foreign language after independence, British English was the sole standard taught under the Ministry of Education's Central Inspectorate of English Language Instruction (*Inspeksi Pusat Pengadjaran Bahasa Inggeris*), drawing on European secondary-school frameworks and early British Council support.
+- **Dual acceptance and American cultural influence (1952–present)**: With the arrival of US Ford Foundation teacher-training programmes in 1952–1953, the Ministry of Education opened the curriculum to both British and American English, a neutral stance maintained in Ministerial Decree No. 096/1967 and subsequent curricula. After the 1965–1966 political transition, the influx of US capital under the 1967 Foreign Investment Law and decades of American media dominance (particularly Hollywood cinema, television, pop music, TOEFL testing, and US software defaults) made American English the variety most Indonesians encounter in daily life.
+
+Because Indonesian law mandates neither variety, a locale definition still must choose an upstream base (`en_GB` or `en_US`). `en_ID` inherits from `en_GB` for three practical reasons:
+
+- **ASEAN and multilateral practice**: The ASEAN Secretariat in Jakarta (where English is the sole working language under Article 34 of the ASEAN Charter) uses British English as its institutional standard, matching UN and ISO practice.
+- **Regional consistency**: Indonesia's immediate English-using neighbours (Singapore, Malaysia, Brunei, and Australia) all follow British/Commonwealth English conventions.
+- **Technical scope in `glibc`**: A POSIX/`glibc` locale does not enforce a spellcheck dictionary. `en_ID` copies only character classification (`LC_CTYPE`) and yes/no expressions (`LC_MESSAGES`) from `en_GB` (the same international base used by `en_SG` and `en_HK`), pairing them with Indonesian Rupiah formatting, metric units, A4 paper, 24-hour time, and ISO 8601 dates rather than `en_US` regional conventions.
 
 ### Modern UTF-8 Format
 
